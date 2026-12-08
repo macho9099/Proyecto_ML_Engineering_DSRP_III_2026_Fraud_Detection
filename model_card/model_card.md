@@ -9,7 +9,7 @@ Formato inspirado en [Kaggle Model Cards](https://www.kaggle.com/code/var0101/mo
 | Desarrollado por | Juan Carlos Aguilar Alfaro — DataScienceResearchPeru, Especializacion MLE, Curso III |
 | Fecha | 2026-10-27 |
 | Tipo de modelo | `XGBClassifier` (gradient boosted trees), binario |
-| Version | v1.0.0 |
+| Version | v1.0.0 (modelo sin cambios; servido desde `app/model/fraud_model.pkl` por la API FastAPI del entregable v2.0.0 — curso IV) |
 | Hiperparametros | `n_estimators=200, max_depth=3, learning_rate=0.05, subsample=0.6, colsample_bytree=0.8, min_child_weight=3` — elegidos con Random Search (`RandomizedSearchCV`, Sesion 3) — ver `notebooks/2.0-entrenamiento-modelo.ipynb` y el experimento registrado en MLflow |
 | Balanceo de clases | Reweighing (Sesion 8) — ganador sobre Original y Oversampling en comparacion 3-fold CV |
 | Licencia | MIT (ver `LICENSE`) |

@@ -1,0 +1,17 @@
+# Blueprint de Render (https://render.com/docs/blueprint-spec).
+# Uso: en Render → "New +" → "Blueprint" → conectar este repositorio.
+# Render construye la imagen con el Dockerfile de la raiz y la redespliega
+# automaticamente (su propio webhook de GitHub) en cada push a `main`.
+services:
+  - type: web
+    name: fraud-detection-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    region: oregon
+    branch: main
+    autoDeploy: true
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHONUNBUFFERED
+        value: "1"

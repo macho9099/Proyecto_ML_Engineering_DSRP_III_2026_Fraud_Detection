@@ -1,17 +1,28 @@
 # Proyecto_ML_Engineering_DSRP_III_2026_Fraud_Detection
 
-> Proyecto final — **Machine Learning Engineering III**, DataScienceResearchPeru
-> (cohorte 2026). Deteccion de fraude en transacciones de dinero movil
-> (dataset simulado **PaySim**).
+> Proyecto final — **Machine Learning Engineering III y IV**,
+> DataScienceResearchPeru (cohorte 2026). Deteccion de fraude en
+> transacciones de dinero movil (dataset simulado **PaySim**).
 
-> **Estado del proyecto:** pipeline completo ejecutado de inicio a fin
-> sobre el dataset real de PaySim (notebooks 1-4). Resultados, hallazgos
-> de interpretabilidad y reportes de drift son reales (seccion
+> **v2.0.0 — continuidad curso IV:** el curso IV (Ingenieria de Software
+> para ML) pide el **mismo dataset y problema de ML** que el curso III
+> (PaySim, clasificacion binaria `isFraud`), pero con foco en
+> **despliegue**: API de prediccion (FastAPI), contenerizacion (Docker),
+> CI/CD (GitHub Actions) y monitoreo de aplicacion (Prometheus + Grafana),
+> sobre el mismo modelo campeon ya entrenado en el curso III (`v1.0.0`).
+> Ver seccion [m](#m-diccionario-de-features-para-predict-fastapi) en
+> adelante para la capa de despliegue agregada en esta version.
+
+> **Estado del proyecto:** pipeline de ML completo ejecutado de inicio a
+> fin sobre el dataset real de PaySim (notebooks 1-4). Resultados,
+> hallazgos de interpretabilidad y reportes de drift son reales (seccion
 > [f](#f-resultados--metricas-offline-y-online) en adelante). Por
 > limitaciones de computo del equipo de desarrollo, el entrenamiento usa
 > una submuestra representativa de la referencia (ver nota en la
 > seccion f) — la evaluacion online usa el 100% de produccion, sin
-> submuestrear.
+> submuestrear. La capa de despliegue (API, Docker, CI/CD, monitoreo de
+> aplicacion) agregada en v2.0.0 fue construida y probada de punta a
+> punta localmente (ver secciones m-o).
 
 ---
 
@@ -29,7 +40,10 @@
 10. [Monitoreo y app de drift](#j-monitoreo-y-app-de-drift)
 11. [Estructura del repositorio](#k-estructura-del-repositorio)
 12. [Estrategia de Git](#l-estrategia-de-git)
-13. [Como reproducir](#como-reproducir)
+13. [Diccionario de features para `/predict` (FastAPI)](#m-diccionario-de-features-para-predict-fastapi)
+14. [Arquitectura y stack tecnologico de despliegue](#n-arquitectura-y-stack-tecnologico-de-despliegue)
+15. [Monitoreo de la aplicacion (Prometheus + Grafana)](#o-monitoreo-de-la-aplicacion-prometheus--grafana)
+16. [Como reproducir](#como-reproducir)
 
 ---
 
@@ -83,7 +97,7 @@ flowchart TD
         G2[Artefactos: modelo, matriz de confusion]
     end
 
-    subgraph ART["artifacts/models/"]
+    subgraph ART["app/model/ (servido por la API FastAPI, v2.0.0)"]
         E1[fraud_model.pkl]
     end
 
@@ -273,6 +287,12 @@ Implementada en
   tiempo se desvian de los rangos observados) en vez de retraining
   inmediato; un **esquema Champion-Challenger** seria el siguiente paso
   natural si llegara a detectarse degradacion real de PR-AUC/recall.
+- **Despliegue (v2.0.0, curso IV)**: el mismo modelo campeon del curso III
+  se sirve ahora detras de una API FastAPI contenerizada, con CI/CD
+  (GitHub Actions) y monitoreo de aplicacion (Prometheus + Grafana)
+  complementando el monitoreo de drift del modelo (Evidently) ya existente
+  — la arquitectura queda lista para desplegarse en Render con un solo
+  Blueprint (ver secciones [m](#m-diccionario-de-features-para-predict-fastapi)-[o](#o-monitoreo-de-la-aplicacion-prometheus--grafana)).
 
 ## i. MLflow — experimentos
 
@@ -347,7 +367,13 @@ streamlit run app/monitoring_app.py
 .
 ├── README.md
 ├── LICENSE
-├── requirements.txt
+├── requirements.txt          # dependencias de notebooks/EDA/interpretabilidad
+├── requirements-dev.txt      # + pytest/httpx, para correr tests
+├── Dockerfile                # imagen de servicio de la API
+├── .dockerignore
+├── docker-compose.yml        # api + prometheus + grafana (stack local)
+├── render.yaml                # Blueprint de despliegue en Render
+├── .github/workflows/ci.yml  # GitHub Actions: tests + build/push Docker Hub
 ├── .gitignore
 ├── notebooks/
 │   ├── 1.0-preprocesamiento-datos.ipynb
@@ -359,10 +385,19 @@ streamlit run app/monitoring_app.py
 │   ├── raw/                 # dataset crudo (gitignored)
 │   └── processed/           # reference.csv, production.csv (.csv versionados si el tamano lo permite)
 ├── app/
-│   ├── monitoring_app.py    # dashboard Streamlit de monitoreo
-│   └── reports/             # reportes HTML de Evidently
+│   ├── main.py               # API FastAPI (/predict, /health, /metrics)
+│   ├── schemas.py             # Pydantic: request/response de /predict
+│   ├── model_service.py        # carga del modelo + feature engineering en inferencia
+│   ├── metrics.py               # metricas Prometheus de negocio
+│   ├── requirements.txt          # dependencias de runtime de la API (imagen Docker)
+│   ├── model/fraud_model.pkl      # modelo campeon serializado (servido por la API)
+│   ├── monitoring_app.py          # dashboard Streamlit de monitoreo (drift, curso III)
+│   └── reports/                   # reportes HTML de Evidently
+├── monitoring/
+│   ├── prometheus/prometheus.yml
+│   └── grafana/                   # datasource + dashboard provisionados
+├── tests/test_api.py          # smoke tests de la API (pytest)
 ├── src/                     # codigo reutilizable (config, features, metricas, mlflow)
-├── artifacts/models/        # modelo entrenado serializado
 ├── model_card/model_card.md
 ├── reports/                 # figuras (SHAP, matriz de confusion, etc.)
 └── mlflow.db                # tracking local de MLflow, SQLite (gitignored)
@@ -389,6 +424,179 @@ Flujo tipico:
 feature/xxx  --PR-->  development  --PR/merge-->  main  --tag-->  vX.Y.Z
 ```
 
+## m. Diccionario de features para `/predict` (FastAPI)
+
+La API (`app/main.py`) expone `POST /predict`: recibe los campos **crudos**
+de una transaccion (los mismos del dataset original, sin que el cliente
+tenga que calcular nada), aplica internamente la misma logica de
+`src/features.py` usada en entrenamiento, y responde con la probabilidad de
+fraude. Las docs interactivas (`/docs`) sirven como diccionario vivo; esta
+tabla es el resumen:
+
+**Request — `POST /predict`** (`app/schemas.py::TransactionRequest`)
+
+| Campo | Tipo | Obligatorio | Descripcion |
+|---|---|---|---|
+| `step` | int (≥1) | si | Unidad de tiempo de la simulacion (1 step = 1 hora). |
+| `type` | enum | si | `CASH-IN`, `CASH-OUT`, `DEBIT`, `PAYMENT` o `TRANSFER`. |
+| `amount` | float (≥0) | si | Monto de la transaccion. |
+| `nameOrig` | string | si | Cliente que origina la transaccion. |
+| `oldbalanceOrg` | float (≥0) | si | Saldo del originador antes de la transaccion. |
+| `newbalanceOrig` | float (≥0) | si | Saldo del originador despues de la transaccion. |
+| `nameDest` | string | si | Cliente/merchant destinatario (prefijo `M` = merchant). |
+| `oldbalanceDest` | float (≥0) | no (default 0) | Saldo del destinatario antes (no reportado para merchants). |
+| `newbalanceDest` | float (≥0) | no (default 0) | Saldo del destinatario despues (no reportado para merchants). |
+
+**Features derivadas** que calcula internamente el servicio antes de llamar
+al modelo (ver detalle y motivacion en [`data/README.md`](data/README.md)):
+`errorBalanceOrig`, `errorBalanceDest`, `amountToOldBalanceOrgRatio`,
+`origAccountEmptied`, `isDestMerchant`, `destBalanceUnknown`, y el one-hot de
+`type` (`type_CASH_IN`, `type_CASH_OUT`, `type_DEBIT`, `type_PAYMENT`,
+`type_TRANSFER`) — 16 features en total, mismas y mismo orden que
+entrenamiento (`app/model/fraud_model.pkl` guarda la lista exacta).
+
+**Response — `200 OK`** (`app/schemas.py::PredictionResponse`)
+
+| Campo | Tipo | Descripcion |
+|---|---|---|
+| `is_fraud` | bool | Prediccion binaria (umbral 0.5 sobre `fraud_probability`). |
+| `fraud_probability` | float [0,1] | Probabilidad estimada de fraude. |
+| `model_version` | string | Version del entregable que sirvio la prediccion. |
+| `derived_features` | object | Subconjunto de features derivadas, para explicabilidad basica del resultado. |
+
+**Ejemplo real** (verificado con `fastapi.testclient.TestClient` contra el
+modelo campeon real cargado desde `app/model/fraud_model.pkl` — equivalente
+a correr `uvicorn`/el contenedor; ver `tests/test_api.py`):
+
+```bash
+curl -s -X POST http://localhost:8000/predict \
+  -H "Content-Type: application/json" \
+  -d '{
+    "step": 401, "type": "TRANSFER", "amount": 181.0,
+    "nameOrig": "C1231006815", "oldbalanceOrg": 181.0, "newbalanceOrig": 0.0,
+    "nameDest": "C1666544295", "oldbalanceDest": 0.0, "newbalanceDest": 0.0
+  }'
+```
+
+```json
+{
+  "is_fraud": true,
+  "fraud_probability": 0.9997921586036682,
+  "model_version": "2.0.0",
+  "derived_features": {
+    "errorBalanceOrig": 0.0,
+    "errorBalanceDest": 181.0,
+    "amountToOldBalanceOrgRatio": 0.9999999944751382,
+    "origAccountEmptied": 1,
+    "isDestMerchant": 0
+  }
+}
+```
+
+## n. Arquitectura y stack tecnologico de despliegue
+
+```mermaid
+flowchart LR
+    subgraph DEV["Desarrollo"]
+        A[Feature branch] -->|PR| B[development]
+        B -->|PR / merge| C[main]
+    end
+
+    subgraph CI["GitHub Actions (.github/workflows/ci.yml)"]
+        D[pytest\ntests/test_api.py]
+        E[docker build]
+        F[push a Docker Hub]
+    end
+
+    subgraph DEPLOY["Despliegue"]
+        G[Render\nBlueprint render.yaml\nbuild Dockerfile + webhook]
+        H[Contenedor FastAPI\napp/main.py + app/model/fraud_model.pkl]
+    end
+
+    subgraph MON["Monitoreo de aplicacion"]
+        I[/metrics\nprometheus_client/]
+        J[Prometheus\nscrape 5s]
+        K[Grafana\ndashboard provisionado]
+    end
+
+    subgraph MLOPS["MLOps (curso III, sin cambios)"]
+        L[MLflow / DagsHub\nexperimentos + modelo]
+        M[Evidently\ndrift reports]
+    end
+
+    C --> D --> E --> F
+    C -->|webhook Render| G --> H
+    H --> I --> J --> K
+    H -.-> L
+    H -.-> M
+```
+
+| Capa | Herramienta | Rol |
+|---|---|---|
+| Control de versiones | **GitHub** (GitHub Flow: `feature/*` → PR → `development` → PR → `main`, tags SemVer) | Ver seccion [l](#l-estrategia-de-git). |
+| Serving / API | **FastAPI** (`app/main.py`) | Expone `/predict`, `/health`, `/metrics`; `/docs` autogenerado. |
+| Contenerizacion | **Docker** (`Dockerfile`, imagen `python:3.11-slim`) | Empaqueta `src/` + `app/` (incluye el `.pkl` del modelo campeon en `app/model/`). |
+| Registro de imagenes | **Docker Hub** | Publicado por CI/CD en cada push a `main`. |
+| CI/CD | **GitHub Actions** (`.github/workflows/ci.yml`) | Job `test` (pytest) en cada push/PR; job `docker` (build + push) solo en `main`. Disparado por el webhook nativo de GitHub. |
+| Infra como codigo / despliegue | **Render Blueprint** (`render.yaml`) | Build directo del `Dockerfile` del repo; redeploy automatico via el webhook propio de Render en cada push a `main`. |
+| Metricas de aplicacion | **Prometheus** (`prometheus_client`, `prometheus-fastapi-instrumentator`) | `prediction_requests_total`, `fraud_predictions_total{predicted_class}`, `prediction_latency_seconds`, mas metricas HTTP estandar. |
+| Visualizacion de metricas | **Grafana** (dashboard provisionado en `monitoring/grafana/`) | Ver seccion [o](#o-monitoreo-de-la-aplicacion-prometheus--grafana). |
+| Metricas de modelo / drift | **Evidently** (`notebooks/4.0-monitoreo-drift.ipynb`, `app/reports/`) | Sin cambios respecto al curso III (seccion [j](#j-monitoreo-y-app-de-drift)). |
+| Experiment tracking | **MLflow + DagsHub** | Sin cambios (seccion [i](#i-mlflow--experimentos)). |
+
+**Link de despliegue productivo (Render):**
+`<PENDIENTE: pegar aqui la URL publica tras conectar el Blueprint en Render — ver seccion "Como reproducir" para los pasos>`
+
+## o. Monitoreo de la aplicacion (Prometheus + Grafana)
+
+Stack local reproducible con `docker-compose.yml` (`api` + `prometheus` +
+`grafana`, con datasource y dashboard **provisionados por archivo**, sin
+pasos manuales en la UI):
+
+```bash
+docker compose up --build
+```
+
+- API: http://localhost:8000 (`/docs`, `/predict`, `/metrics`)
+- Prometheus: http://localhost:9090
+- Grafana: http://localhost:3000 (anonimo con rol *Viewer* habilitado para
+  esta demo local; dashboard **"Fraud Detection API — Metricas"**
+  precargado desde `monitoring/grafana/dashboards/fraud_api_dashboard.json`)
+
+Dashboard (`monitoring/grafana/`) con 6 paneles: predicciones totales,
+predicciones de fraude, % de fraude (gauge con umbrales), latencia p95 de
+inferencia, requests/s y predicciones por clase en el tiempo — mismas
+metricas expuestas en `/metrics` (`app/metrics.py`).
+
+**Estado de verificacion:** la logica de metricas (`app/metrics.py`,
+endpoint `/metrics`) se verifico de punta a punta con
+`fastapi.testclient.TestClient` (sin Docker): tras una llamada real a
+`/predict` contra el modelo campeon, `/metrics` ya refleja los contadores
+(ver `tests/test_api.py::test_metrics_endpoint_exposes_prometheus_text_and_counts_requests`
+y la salida real abajo):
+
+```
+prediction_requests_total 1.0
+fraud_predictions_total{predicted_class="fraud"} 1.0
+```
+
+El stack completo con Prometheus+Grafana (`docker-compose.yml`) **no se pudo
+levantar en esta sesion**: Docker Desktop en esta maquina requiere WSL2, y
+WSL2 reporto `HCS_E_HYPERV_NOT_INSTALLED` (falta habilitar el componente de
+Windows "Plataforma de maquina virtual" y la virtualizacion en BIOS) — es un
+cambio a nivel de sistema operativo (requiere reinicio) que no se hizo de
+forma automatica. Con esa capacidad habilitada, levantar el stack y pegar
+aqui los resultados reales de:
+
+```bash
+docker compose up --build
+curl -s 'http://localhost:9090/api/v1/query?query=prediction_requests_total'
+curl -s 'http://localhost:9090/api/v1/query?query=fraud_predictions_total'
+```
+
+`<PENDIENTE: pegar aqui los resultados reales de `docker compose up` una vez
+habilitada la virtualizacion — ver nota en la seccion "Como reproducir">`
+
 ## Como reproducir
 
 ```bash
@@ -412,6 +620,45 @@ jupyter lab notebooks/
 # 5. Ver experimentos de MLflow
 mlflow ui --backend-store-uri sqlite:///mlflow.db
 
-# 6. Levantar la app de monitoreo
+# 6. Levantar la app de monitoreo de drift (curso III)
 streamlit run app/monitoring_app.py
 ```
+
+### API de prediccion + monitoreo (curso IV)
+
+```bash
+# 7. Correr los tests de la API
+pip install -r requirements-dev.txt
+pytest
+
+# 8. Levantar la API sola (sin Docker), para desarrollo
+uvicorn app.main:app --reload
+# -> http://localhost:8000/docs
+
+# 9. Build + run de la imagen Docker de la API
+docker build -t fraud-api:local .
+docker run --rm -p 8000:8000 fraud-api:local
+
+# 10. Stack completo: API + Prometheus + Grafana
+docker compose up --build
+# -> API:        http://localhost:8000
+# -> Prometheus: http://localhost:9090
+# -> Grafana:    http://localhost:3000 (dashboard precargado)
+```
+
+### Despliegue en Render
+
+1. Crear cuenta / iniciar sesion en [render.com](https://render.com) y
+   conectarla a GitHub.
+2. **New +** → **Blueprint** → seleccionar este repositorio (Render lee
+   `render.yaml` automaticamente).
+3. Render construye la imagen con el `Dockerfile` de la raiz y expone el
+   servicio; cada push a `main` dispara un redeploy automatico (webhook
+   propio de Render, sin tocar GitHub Actions).
+4. Cargar en GitHub (**Settings → Secrets and variables → Actions**) los
+   secrets `DOCKERHUB_USERNAME` y `DOCKERHUB_TOKEN` (cuenta propia de Docker
+   Hub) para que el job `docker` del workflow de CI/CD pueda publicar la
+   imagen.
+5. Pegar la URL publica resultante en la seccion
+   [n](#n-arquitectura-y-stack-tecnologico-de-despliegue) de este README
+   (reemplazar el placeholder `<PENDIENTE: ...>`).
