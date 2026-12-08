@@ -545,7 +545,26 @@ flowchart LR
 | Experiment tracking | **MLflow + DagsHub** | Sin cambios (seccion [i](#i-mlflow--experimentos)). |
 
 **Link de despliegue productivo (Render):**
-`<PENDIENTE: pegar aqui la URL publica tras conectar el Blueprint en Render — ver seccion "Como reproducir" para los pasos>`
+https://fraud-detection-api-0jhz.onrender.com — Docs interactivas:
+https://fraud-detection-api-0jhz.onrender.com/docs
+
+Verificado en vivo (`curl` real contra el deploy):
+
+```bash
+curl https://fraud-detection-api-0jhz.onrender.com/health
+# {"status":"ok"}
+
+curl -X POST https://fraud-detection-api-0jhz.onrender.com/predict \
+  -H "Content-Type: application/json" \
+  -d '{"step":401,"type":"TRANSFER","amount":181.0,"nameOrig":"C1231006815",
+       "oldbalanceOrg":181.0,"newbalanceOrig":0.0,"nameDest":"C1666544295",
+       "oldbalanceDest":0.0,"newbalanceDest":0.0}'
+# {"is_fraud":true,"fraud_probability":0.9997921586036682,"model_version":"2.0.0",...}
+```
+
+> Nota: plan *Free* de Render — el servicio se "duerme" tras ~15 min sin
+> trafico; la primera request tras eso puede tardar 30-60s en responder
+> (cold start), no es un error.
 
 ## o. Monitoreo de la aplicacion (Prometheus + Grafana)
 
@@ -660,5 +679,7 @@ docker compose up --build
    Hub) para que el job `docker` del workflow de CI/CD pueda publicar la
    imagen.
 5. Pegar la URL publica resultante en la seccion
-   [n](#n-arquitectura-y-stack-tecnologico-de-despliegue) de este README
-   (reemplazar el placeholder `<PENDIENTE: ...>`).
+   [n](#n-arquitectura-y-stack-tecnologico-de-despliegue) de este README.
+
+> ✅ **Desplegado**: https://fraud-detection-api-0jhz.onrender.com
+> (`/docs`, `/health`, `/predict`, `/metrics` verificados en vivo).
