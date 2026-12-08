@@ -1,0 +1,15 @@
+# Dependencias de runtime de la API (imagen Docker de servicio).
+# Deliberadamente separado del requirements.txt de la raiz, que trae
+# dependencias de notebooks/EDA/interpretabilidad (shap, lime, dice-ml,
+# jupyter, streamlit) innecesarias y pesadas para el contenedor que sirve
+# predicciones.
+fastapi>=0.110,<1.0
+uvicorn[standard]>=0.29
+pydantic>=2.6,<3.0
+joblib>=1.3
+pandas>=2.2,<3.0
+numpy>=1.26
+scikit-learn>=1.4
+xgboost>=2.0
+prometheus-client>=0.20
+prometheus-fastapi-instrumentator>=7.0
