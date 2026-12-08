@@ -12,7 +12,7 @@ RAW_DATA_PATH = Path(
 PROCESSED_DIR = DATA_DIR / "processed"
 REFERENCE_DATA_PATH = PROCESSED_DIR / "reference.csv"   # step <= 400 (train/validacion offline)
 PRODUCTION_DATA_PATH = PROCESSED_DIR / "production.csv"  # step > 400 (simulacion online)
-MODEL_DIR = ROOT_DIR / "artifacts" / "models"
+MODEL_DIR = ROOT_DIR / "app" / "model"  # servido directo por la API FastAPI (app/main.py)
 MODEL_PATH = MODEL_DIR / "fraud_model.pkl"
 REPORTS_DIR = ROOT_DIR / "app" / "reports"
 
