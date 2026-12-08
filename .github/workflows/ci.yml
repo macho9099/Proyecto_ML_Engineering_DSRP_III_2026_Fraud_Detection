@@ -20,7 +20,9 @@ jobs:
         run: pip install -r requirements-dev.txt
 
       - name: Correr tests
-        run: pytest -v
+        # `python -m pytest` (no `pytest` a secas) agrega el repo raiz a
+        # sys.path, necesario para que `from app.main import app` resuelva.
+        run: python -m pytest -v
 
   docker:
     name: Build & push imagen Docker
