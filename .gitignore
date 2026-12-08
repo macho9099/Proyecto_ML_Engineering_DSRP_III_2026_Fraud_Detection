@@ -13,10 +13,12 @@ data/processed/*.csv
 
 # --- Entornos virtuales ---
 .venv/
+.venv_test/
 venv/
 env/
 __pycache__/
 *.pyc
+.pytest_cache/
 
 # --- MLflow local ---
 mlruns/
@@ -33,10 +35,12 @@ mlflow.db
 !app/reports/.gitkeep
 
 # --- Artefactos de modelo y figuras del entregable final ---
-# El modelo campeon (fraud_model.pkl, ~224KB) y las figuras de
-# interpretabilidad (SHAP/LIME/matriz de confusion, unas decenas de KB
-# cada una) se versionan como evidencia del entregable final.
+# El modelo campeon (app/model/fraud_model.pkl, ~224KB, servido por la API
+# FastAPI -- ver app/main.py) y las figuras de interpretabilidad
+# (SHAP/LIME/matriz de confusion, unas decenas de KB cada una) se versionan
+# como evidencia del entregable final.
 !artifacts/models/.gitkeep
+!app/model/fraud_model.pkl
 !reports/.gitkeep
 
 # --- Credenciales / entorno ---
