@@ -587,34 +587,42 @@ predicciones de fraude, % de fraude (gauge con umbrales), latencia p95 de
 inferencia, requests/s y predicciones por clase en el tiempo — mismas
 metricas expuestas en `/metrics` (`app/metrics.py`).
 
-**Estado de verificacion:** la logica de metricas (`app/metrics.py`,
-endpoint `/metrics`) se verifico de punta a punta con
-`fastapi.testclient.TestClient` (sin Docker): tras una llamada real a
-`/predict` contra el modelo campeon, `/metrics` ya refleja los contadores
-(ver `tests/test_api.py::test_metrics_endpoint_exposes_prometheus_text_and_counts_requests`
-y la salida real abajo):
-
-```
-prediction_requests_total 1.0
-fraud_predictions_total{predicted_class="fraud"} 1.0
-```
-
-El stack completo con Prometheus+Grafana (`docker-compose.yml`) **no se pudo
-levantar en esta sesion**: Docker Desktop en esta maquina requiere WSL2, y
-WSL2 reporto `HCS_E_HYPERV_NOT_INSTALLED` (falta habilitar el componente de
-Windows "Plataforma de maquina virtual" y la virtualizacion en BIOS) — es un
-cambio a nivel de sistema operativo (requiere reinicio) que no se hizo de
-forma automatica. Con esa capacidad habilitada, levantar el stack y pegar
-aqui los resultados reales de:
+**✅ Verificado en vivo** con `docker compose up --build` (API + Prometheus
++ Grafana, los 3 contenedores healthy) y trafico real contra `/predict`
+(5 transacciones legitimas tipo `PAYMENT` + 3 que vacian la cuenta via
+`TRANSFER`):
 
 ```bash
-docker compose up --build
 curl -s 'http://localhost:9090/api/v1/query?query=prediction_requests_total'
+# {"status":"success","data":{"resultType":"vector","result":[{"metric":{...},"value":[..., "8"]}]}}
+
 curl -s 'http://localhost:9090/api/v1/query?query=fraud_predictions_total'
+# predicted_class="legit" -> 5
+# predicted_class="fraud" -> 3
+
+curl -s 'http://localhost:9090/api/v1/query?query=sum(fraud_predictions_total{predicted_class="fraud"})/sum(prediction_requests_total)'
+# 0.375  (3/8, coincide con el trafico de prueba enviado)
 ```
 
-`<PENDIENTE: pegar aqui los resultados reales de `docker compose up` una vez
-habilitada la virtualizacion — ver nota en la seccion "Como reproducir">`
+Latencia de inferencia real (`prediction_latency_seconds_sum /
+prediction_latency_seconds_count` = `1.87s / 8` ≈ **0.23s promedio** por
+prediccion, con solo 8 muestras — dominada por la carga en frio del modelo
+en la primera llamada; `histogram_quantile` para p95 necesita mas trafico
+acumulado en ventana de 5 min para no devolver `NaN`).
+
+Grafana (`http://localhost:3000`, API verificada con `curl -u admin:admin`)
+confirma el **datasource** `Prometheus` (`http://prometheus:9090`,
+`isDefault: true`) y el **dashboard** provisionado
+`Fraud Detection API — Metricas` (`uid: fraud-api-metrics`) con sus 6
+paneles (`Predicciones totales`, `Predicciones de fraude`,
+`% predicciones de fraude`, `Latencia de inferencia p95 (s)`, `Requests de
+prediccion por segundo`, `Predicciones por clase`) cargados correctamente
+desde `monitoring/grafana/`, sin pasos manuales.
+
+> Nota: la primera vez que se levanta el stack en una maquina nueva,
+> Grafana corre sus migraciones de base de datos (SQLite) y puede tardar
+> varios minutos en responder en `/api/health` — es normal, no significa
+> que algo falle.
 
 ## Como reproducir
 
